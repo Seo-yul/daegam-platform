@@ -114,11 +114,24 @@ async def _run(service: RunService, tenant: str, agent_id: str, run_id: str) -> 
 async def with_usage(
     traces: AgentTraces, agent: Agent, runs: list[AgentRun]
 ) -> list[dict[str, Any]]:
-    """실행마다 그 세션의 원장 몫(`usage`, `cost_usd`)을 붙인다. 세션이 없거나 원장에 행이 없으면
-    둘 다 null 이다 (11절)."""
-    sums = await traces.session_usage(agent, [r.session_id for r in runs if r.session_id])
+    """실행마다 원장의 몫(`usage`, `cost_usd`)을 붙인다. 실행 하나가 세션 하나이므로 그 세션의
+    합이다. 맡긴 작업(`caller.thread_id`)은 한 세션에 실행이 여럿이라 그 실행의 턴이 쓴 몫이고,
+    부른 턴의 트레이스가 보이는 값과 같다. 세션이나 턴이 없거나 원장에 행이 없으면 둘 다 null 이다
+    (11절)."""
+    tasks = [r for r in runs if r.caller is not None and r.caller.thread_id is not None]
+    task_ids = {r.id for r in tasks}
+    by_session = await traces.session_usage(
+        agent, [r.session_id for r in runs if r.session_id and r.id not in task_ids]
+    )
+    by_run = await traces.call_usage(agent.tenant, tasks) if tasks else {}
     empty = {"usage": None, "cost_usd": None}
-    return [{**r.model_dump(), **sums.get(r.session_id or "", empty)} for r in runs]
+
+    def share(run: AgentRun) -> dict[str, Any]:
+        if run.id in task_ids:
+            return by_run.get(run.id, empty)
+        return by_session.get(run.session_id or "", empty)
+
+    return [{**r.model_dump(), **share(r)} for r in runs]
 
 
 # -- 실행 -----------------------------------------------------------------------------

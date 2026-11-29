@@ -225,6 +225,42 @@ def test_the_run_list_and_read_carry_the_sessions_ledger_tokens_and_cost(
     assert (read["usage"], read["cost_usd"]) == (got["usage"], got["cost_usd"])
 
 
+def test_the_runs_of_a_delegated_task_each_carry_their_own_turns_share(
+    runs_client, fake_clusters, mongo
+):
+    """맡긴 작업은 한 세션에 실행이 여럿이다. 목록은 실행마다 그 실행의 턴이 쓴 몫을 붙여, 부른 턴의
+    트레이스가 보이는 값과 같다. 세션의 합을 실행마다 되풀이하지 않는다."""
+    agent = deployed_agent(runs_client, fake_clusters, mongo)
+    runs = []
+    for at, turn in enumerate(("t-first", "t-second")):
+        caller = RunCaller(agent_id=agent.id, session_id="s1", chain=[agent.id], thread_id="th-1")
+        run = new_run(
+            tenant="default",
+            agent_id=agent.id,
+            source="agent",
+            acts_as=ActsAs(sub="header"),
+            now=utcnow() + timedelta(seconds=at),
+            caller=caller,
+        ).model_copy(update={"status": "succeeded", "session_id": "s-task", "turn_id": turn})
+        mongo["agent_runs"].insert_one(run.to_doc())
+        runs.append(run)
+    push_events(
+        runs_client,
+        agent,
+        [
+            model_call(1, "a000000000000001", session_id="s-task", turn_id="t-first"),
+            model_call(2, "a000000000000002", session_id="s-task", turn_id="t-second"),
+            model_call(3, "a000000000000003", session_id="s-task", turn_id="t-second"),
+        ],
+    )
+    listed = {r["id"]: r for r in runs_client.get(f"{agent.url}/runs").json()["runs"]}
+    first, second = (listed[run.id] for run in runs)
+    assert first["usage"] == {"input_tokens": 1000, "output_tokens": 500}
+    assert second["usage"] == {"input_tokens": 2000, "output_tokens": 1000}
+    read = runs_client.get(f"{agent.url}/runs/{runs[0].id}").json()
+    assert read["usage"] == first["usage"]
+
+
 def test_the_turns_of_a_session_list_the_runs_they_called_with_their_usage(
     runs_client, fake_clusters, mongo
 ):

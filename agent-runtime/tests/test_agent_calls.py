@@ -211,7 +211,7 @@ async def calling(
     (tool,) = calls.tools_by_ref[REF]
 
     async def call(message: str = "질문", *, context: TurnContext | None = None) -> ToolMessage:
-        runtime = SimpleNamespace(context=context or turn_context())
+        runtime = SimpleNamespace(context=context or turn_context(), tool_call_id="c1")
         args = {"message": message, "runtime": runtime}
         request = {"type": "tool_call", "id": "c1", "name": TOOL, "args": args}
 
@@ -303,10 +303,11 @@ async def test_a_call_that_ends_in_the_start_answers_at_once() -> None:
         "structured_content": {"run_id": "r1", "status": "succeeded"},
         "called_run": "r1",
     }
-    # tool_result 이벤트가 싣는 실행이다. 오류 결과와 MCP 결과의 structured_content 는 싣지 않는다
-    assert called_run(message.status, message.artifact) == "r1"
-    assert called_run("error", message.artifact) is None
-    assert called_run("success", {"structured_content": {"run_id": "r1"}}) is None
+    # tool_result 이벤트가 싣는 실행이다. 막힌 결과(artifact 없음)와 MCP 결과의
+    # structured_content 는 싣지 않는다
+    assert called_run(message.artifact) == "r1"
+    assert called_run(None) is None
+    assert called_run({"structured_content": {"run_id": "r1"}}) is None
     (start,) = routes.seen
     assert start["kind"] == "start" and start["body"] == {"message": "올해 매출은?"}
 
@@ -368,6 +369,8 @@ async def test_a_run_that_ends_without_an_answer_is_a_tool_error(status: str, co
         message = await call()
     assert message.status == "error"
     assert f"code: {code}" in message.content and "run_id: r1" in message.content
+    # 답 없이 끝난 실행도 화면이 열 수 있게 오류 결과가 그 실행을 싣는다
+    assert message.name == TOOL and called_run(message.artifact) == "r1"
 
 
 @pytest.mark.parametrize(
@@ -388,7 +391,7 @@ async def test_a_call_refused_before_a_run_is_a_tool_error_with_its_code(
     async with calling(routes, given=grant()) as call:
         message = await call()
     assert message.status == "error" and expected in message.content
-    assert routes.kinds() == ["start"]
+    assert routes.kinds() == ["start"] and called_run(message.artifact) is None
 
 
 async def test_a_poll_the_platform_refuses_ends_the_call() -> None:
@@ -408,6 +411,7 @@ async def test_a_call_past_its_timeout_cancels_the_run_and_says_so() -> None:
         message = await call()
     assert message.status == "error"
     assert "제한 시간 1초" in message.content and "실행도 취소했다" in message.content
+    assert called_run(message.artifact) == "r1"
     (cancel,) = routes.of("cancel")
     assert cancel["body"] == {"reason": "caller_timeout"}
     assert cancel["headers"]["authorization"] == "Bearer tok-alice"

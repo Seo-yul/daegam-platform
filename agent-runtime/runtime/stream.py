@@ -675,7 +675,7 @@ def _translate_tool_message(
     kind = untrusted_kind(message.status, message.artifact)
     if kind is not None:
         payload["untrusted"] = kind
-    if (run_id := called_run(message.status, message.artifact)) is not None:
+    if (run_id := called_run(message.artifact)) is not None:
         payload["run_id"] = run_id
     out = [(TOOL_RESULT, _with_agent(payload, agent_label))]
     items = emitted_citations(message.status, message.artifact)

@@ -42,6 +42,7 @@ from urllib.parse import quote
 import anyio
 import httpx2
 from langchain.tools import ToolRuntime
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -132,7 +133,13 @@ REFUSAL_KINDS = {403: ERROR_REFUSED, 429: ERROR_RATE_LIMITED}
 
 
 class AgentCallError(ToolException):
-    """호출이 답을 얻지 못했다. `handle_tool_error` 가 받아 모델이 보는 Tool 오류가 된다."""
+    """호출이 답을 얻지 못했다. `handle_tool_error` 가 받아 모델이 보는 Tool 오류가 된다. 실행을
+    시작한 뒤의 오류는 그 실행(`run_id`)과 Tool 호출(`tool_call_id`)을 실어, 오류 결과도 화면이 그
+    실행을 열게 한다(`tool_error`)."""
+
+    run_id: str | None = None
+    tool: str | None = None
+    tool_call_id: str | None = None
 
 
 class AskArgs(BaseModel):
@@ -277,14 +284,27 @@ class AgentCall:
         except TimeoutError:
             # ToolMessage 로 접히면 종류를 잃으므로 트레이서에 먼저 알린다
             await signal(TOOL_TIMEOUT, {"tool": self.name})
-            raise AgentCallError(await self._timed_out(run_id, caller, seconds)) from None
+            raise self._started(
+                AgentCallError(await self._timed_out(run_id, caller, seconds)), run_id
+            ) from None
+        except AgentCallError as e:
+            raise self._started(e, run_id) from None
         except asyncio.CancelledError:
             # 부르는 턴이 멈췄다. 위임 없는 턴은 플랫폼이 그것을 모르므로 여기서 취소를 보낸다
             if run_id is not None:
                 with anyio.move_on_after(CANCEL_TIMEOUT_SECONDS, shield=True):
                     await self._cancel(run_id, caller, CANCEL_ENDED)
             raise
-        return self._result(answer)
+        try:
+            return self._result(answer)
+        except AgentCallError as e:
+            raise self._started(e, run_id) from None
+
+    @staticmethod
+    def _started(error: AgentCallError, run_id: str | None) -> AgentCallError:
+        """이 호출이 시작한 실행을 오류에 적는다. 시작 전의 오류는 그대로다."""
+        error.run_id = run_id
+        return error
 
     def _budget(self, runtime: Any) -> float:
         """이 호출이 기다리는 시간(초)이다. 부르는 턴의 남은 시간이 더 짧으면 그 시간이다."""
@@ -399,19 +419,32 @@ class AgentCall:
         )
 
 
-def called_run(status: str | None, artifact: Any) -> str | None:
-    """`tool_result` 의 `run_id` 에 실을, 이 호출이 시작한 실행의 id 다. 오류 결과와 막힌 결과
-    (artifact 가 빈다), 다른 Tool 의 결과는 None 이다."""
-    if status == "error" or not isinstance(artifact, Mapping):
+def called_run(artifact: Any) -> str | None:
+    """`tool_result` 의 `run_id` 에 실을, 이 호출이 시작한 실행의 id 다. 실행이 답 없이 끝난 오류
+    결과도 싣는다. 실행을 시작하지 못한 오류, 막힌 결과(artifact 가 빈다), 다른 Tool 의 결과는
+    None 이다."""
+    if not isinstance(artifact, Mapping):
         return None
     value = artifact.get(CALLED_RUN_KEY)
     return value if isinstance(value, str) and value else None
 
 
-def tool_error(error: ToolException) -> str:
+def tool_error(error: ToolException) -> str | ToolMessage:
     """`handle_tool_error` 다. 문장은 이 모듈과 turn_grants.py 가 정한 것이라 그대로 모델에게
-    간다."""
-    return str(error)
+    간다. 시작한 실행이 있는 오류는 그 실행을 artifact 에 실은 오류 ToolMessage 로 돌려준다.
+    BaseTool 은 핸들러가 준 ToolMessage 를 그대로 결과로 쓴다."""
+    text = str(error)
+    run_id = getattr(error, "run_id", None)
+    tool_call_id = getattr(error, "tool_call_id", None)
+    if run_id is None or tool_call_id is None:
+        return text
+    return ToolMessage(
+        content=text,
+        status="error",
+        name=getattr(error, "tool", None),
+        tool_call_id=tool_call_id,
+        artifact={CALLED_RUN_KEY: run_id},
+    )
 
 
 def build_ask_tool(call: AgentCall, description: str) -> BaseTool:
@@ -419,7 +452,11 @@ def build_ask_tool(call: AgentCall, description: str) -> BaseTool:
     `message` 하나다."""
 
     async def ask(message: str, runtime: ToolRuntime) -> tuple[str, dict[str, Any]]:
-        return await call.run(message, runtime)
+        try:
+            return await call.run(message, runtime)
+        except AgentCallError as e:
+            e.tool, e.tool_call_id = call.name, runtime.tool_call_id
+            raise
 
     return StructuredTool.from_function(
         coroutine=ask,
