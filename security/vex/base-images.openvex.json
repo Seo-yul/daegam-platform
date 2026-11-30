@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/Seo-yul/daegam-platform/security/vex/base-images.openvex.json",
   "author": "https://github.com/Seo-yul/daegam-platform",
-  "timestamp": "2026-11-21T00:00:00+09:00",
-  "version": 6,
+  "timestamp": "2026-12-01T00:00:00+09:00",
+  "version": 7,
   "statements": [
     {
       "vulnerability": {"name": "CVE-2025-69720"},
@@ -281,6 +281,28 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "취약한 코드는 서버 이름에 변수를 쓴 프록시와 SSI 나 mirror 의 하위 요청이 같은 이름을 resolver 로 풀 때 닿는다. UI 이미지의 설정(ui/docker/nginx.conf)에는 proxy_pass, resolver, ssi, mirror 가 없다. 이미지는 nginx 1.30.6-r1 을 nginx.org 에서 받은 바탕(nginxinc/nginx-unprivileged)에서 물려받고, 고친 판 1.30.7 을 담은 바탕 태그는 아직 나오지 않았다. 그 태그가 나오면 ui/Dockerfile 의 바탕 고정을 올리고 이 항목을 뺀다."
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-107494"},
+      "products": [
+        {"@id": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1"},
+        {"@id": "pkg:deb/debian/openssl@3.5.9-1~deb13u1"},
+        {"@id": "pkg:deb/debian/openssl-provider-legacy@3.5.9-1~deb13u1"}
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "취약한 코드는 OpenSSL 의 QUIC 구현이고, QUIC 연결의 상대가 NEW_CONNECTION_ID 프레임을 되풀이해 보낼 때 RETIRE_CONNECTION_ID 프레임이 한도 없이 쌓이는 자리다. TLS 와 DTLS 에는 없다. Debian 의 libssl3t64 는 플랫폼·MCP 런타임·Agent 런타임·web-tools 이미지의 distroless 바탕과 mock-oidc 이미지의 python 바탕에 든 것이다. 앞의 네 이미지에서는 어느 프로세스도 그 OpenSSL 을 싣지 않는다(CPython 은 자기에게 묶인 OpenSSL 을 쓴다). mock-oidc 에서는 바탕 이미지의 CPython 이 ssl·hashlib 모듈로 싣지만, 그 모듈은 OpenSSL 의 QUIC API 를 부르지 않고 mock-oidc 는 TCP 위의 HTTP 만 받는다. openssl 명령과 openssl-provider-legacy 도 그 바탕에 든 것이고 파드의 명령은 openssl 명령을 부르지 않는다. 이 이미지들의 코드와 lock 의 패키지 가운데 OpenSSL 의 QUIC 을 쓰는 것은 없다. mock-oidc 는 개발용 시험 IdP 라 설치본에 올리지 않는다(대감 차트에 없다). Debian 은 trixie 에서 이 CVE 를 다음 판과 함께 고치기로 미뤘다(postponed). 고친 판이 나오면 mock-oidc 의 apt-get upgrade 가 받고 distroless 바탕은 고정을 옮길 때 받으므로 이 항목을 뺀다. QUIC 을 쓰는 코드나 패키지가 이 이미지들에 들어오면 다시 검토한다."
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-124709"},
+      "products": [
+        {"@id": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1"},
+        {"@id": "pkg:deb/debian/openssl@3.5.9-1~deb13u1"},
+        {"@id": "pkg:deb/debian/openssl-provider-legacy@3.5.9-1~deb13u1"}
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "취약한 코드는 OpenSSL 의 QUIC 구현이고, QUIC 서버가 상대가 연 스트림을 거절한 뒤 그 스트림의 상태를 연결이 끝날 때까지 쥐는 자리다. TLS 와 DTLS 에는 없다. Debian 의 libssl3t64 는 플랫폼·MCP 런타임·Agent 런타임·web-tools 이미지의 distroless 바탕과 mock-oidc 이미지의 python 바탕에 든 것이다. 앞의 네 이미지에서는 어느 프로세스도 그 OpenSSL 을 싣지 않는다(CPython 은 자기에게 묶인 OpenSSL 을 쓴다). mock-oidc 에서는 바탕 이미지의 CPython 이 ssl·hashlib 모듈로 싣지만, 그 모듈은 OpenSSL 의 QUIC API 를 부르지 않고 mock-oidc 는 TCP 위의 HTTP 만 받는다. openssl 명령과 openssl-provider-legacy 도 그 바탕에 든 것이고 파드의 명령은 openssl 명령을 부르지 않는다. 이 이미지들의 코드와 lock 의 패키지 가운데 OpenSSL 의 QUIC 을 쓰는 것은 없다. mock-oidc 는 개발용 시험 IdP 라 설치본에 올리지 않는다(대감 차트에 없다). Debian 은 trixie 에서 이 CVE 를 다음 판과 함께 고치기로 미뤘다(postponed). 고친 판이 나오면 mock-oidc 의 apt-get upgrade 가 받고 distroless 바탕은 고정을 옮길 때 받으므로 이 항목을 뺀다. QUIC 을 쓰는 코드나 패키지가 이 이미지들에 들어오면 다시 검토한다."
     }
   ]
 }

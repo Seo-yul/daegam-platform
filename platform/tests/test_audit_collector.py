@@ -297,7 +297,11 @@ def test_query_mcp_events(client, fake_clusters, mongo):
         ),
         ts=now,
     )
-    fake.add_pod_log(DEFAULT_NS, "mcp-calc-1-7f9-abc", TOOLS_LIST, ts=now)
+    # 고정된 날짜의 줄은 감사 기록의 보존 기간(audit_ttl_days)이 지나면 조회에서 빠진다
+    listed = TOOLS_LIST.replace(
+        "2026-09-01T17:31:59", (now - timedelta(minutes=1)).isoformat(timespec="seconds")
+    )
+    fake.add_pod_log(DEFAULT_NS, "mcp-calc-1-7f9-abc", listed, ts=now)
     client.portal.call(audit_collector(client).run_once)
 
     r = client.get("/audit/mcp")
@@ -684,7 +688,8 @@ def test_a_terminating_agent_pod_is_read_before_its_first_push(client, fake_clus
     pod["status"]["containerStatuses"] = [
         {"name": "agent", "restartCount": 0, "state": {"running": {"startedAt": _iso(utcnow())}}}
     ]
-    fake.add_pod_log(DEFAULT_NS, "agent-support-7f9-abc", AGENT_TOOL_CALL)
+    recent = AGENT_TOOL_CALL.replace("2026-09-06T01:02:02Z", _iso(utcnow()))
+    fake.add_pod_log(DEFAULT_NS, "agent-support-7f9-abc", recent)
     col = audit_collector(client, agents=client.app.state.agents)
     assert client.portal.call(col.run_once)["pods"] == 0  # 첫 push 를 기다린다
     _terminate(fake, "agent-support-7f9-abc")
