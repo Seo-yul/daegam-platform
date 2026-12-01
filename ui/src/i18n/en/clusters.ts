@@ -158,6 +158,7 @@ export const clusters: Messages["clusters"] = {
     couldNotRun: (reason: string): string => `The check could not run (${reason}).`,
     voided: "The cluster changed after the check, so it must be checked again.",
     capacity: (count: number): string => `Workspaces this cluster can hold at once: ${count}`,
+    requestsBasis: "This install counts capacity by other pods' memory requests. If those pods use memory up to their limits, the node can run short of memory.",
     assumedLimits: (count: number): string => `${count} pods without a memory limit were counted by their request or the default.`,
     sharedNodes: "Sandboxes run on the same nodes as the platform or Agents. This isolation does not stop kernel flaws, so give sandboxes their own nodes in production.",
     acceptSharedNodes: "I understand that sandboxes share nodes with the platform or Agents, and I allow code execution.",

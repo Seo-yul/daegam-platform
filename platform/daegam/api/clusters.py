@@ -616,6 +616,7 @@ async def cluster_sandbox_status(
     return {
         "gate": {"open": reason is None, "reason": reason},
         "capacity": capacity.total,
+        "basis": sandboxes.settings.sandbox_capacity_basis,
         "nodes": [
             {
                 "name": n.name,

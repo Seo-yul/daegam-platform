@@ -120,8 +120,16 @@ describe("격리 카드 (P40 8절)", () => {
     expect(within(card).getByTestId("sandbox-assumed")).toHaveTextContent(ko.clusters.sandbox.assumedLimits(2));
     expect(within(card).getByTestId("sandbox-assumed")).toHaveTextContent("daegam-default/a");
     expect(within(card).getByTestId("sandbox-gate-reason")).toHaveTextContent(ko.clusters.sandbox.reason.unchecked);
+    expect(within(card).queryByTestId("sandbox-basis")).toBeNull();
     await user.click(within(card).getByTestId("sandbox-check-button"));
     await waitFor(() => expect(lastRequest("POST", "/clusters/cl-home/sandbox/check")).toBeTruthy());
+  });
+
+  it("요청값 기준인 설치는 그 사실을 보인다", async () => {
+    server.use(http.get("/clusters/cl-home/sandbox", () => HttpResponse.json(clusterSandboxFixture({ basis: "requests", assumed: 0, assumed_pods: [] }))));
+    render(<TestApp initialPath="/clusters/cl-home" />);
+    const card = await screen.findByTestId("cluster-sandbox-card");
+    expect(await within(card).findByTestId("sandbox-basis")).toHaveTextContent(ko.clusters.sandbox.requestsBasis);
   });
 
   it("노드를 함께 쓰는 통과한 판정은 허용을 받는다", async () => {

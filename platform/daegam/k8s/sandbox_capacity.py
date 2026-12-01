@@ -9,6 +9,11 @@
   샌드박스는 슬롯 수가 덮으므로 빼고, 다른 설치의 샌드박스는 센다. 메모리 한도가 없는 컨테이너는
   요청과 네임스페이스 LimitRange 기본값 가운데 큰 것으로 세고, 그런 파드를 화면에 알린다. 아직
   노드에 묶이지 않은 Pending 파드는 여유가 가장 큰 들어갈 노드에 센다.
+- 기준(`DAEGAM_SANDBOX_CAPACITY_BASIS`): 기본은 위의 한도(`limits`)다. `requests` 면 `others_i` 를
+  같은 셈법의 실효 메모리 요청으로 센다. 스케줄러가 파드를 놓는 기준이라, 한도의 합이
+  allocatable 을 넘는 클러스터에서도 자리가 난다. 다른 파드가 한도까지 쓰면 노드의 메모리가
+  모자랄 수 있다는 것은 그 설치가 받아들인다. 요청이 없는 컨테이너는 한도로, 둘 다 없으면 0 으로
+  세고 알리지 않는다.
 - 클러스터 용량: `min(cap_i 의 합, DAEGAM_SANDBOX_MAX)`. 물을 때마다 센다. 노드와 파드 목록은
   60초까지 캐시한다(`ListCache`).
 
@@ -38,6 +43,10 @@ NODE_RESERVE_BYTES = 2 * GIB
 MAX_SANDBOXES = 20
 # 노드·파드·LimitRange 목록을 다시 묻지 않는 시간(초)
 LIST_TTL_SECONDS = 60.0
+# 다른 파드의 메모리를 세는 기준 (DAEGAM_SANDBOX_CAPACITY_BASIS)
+BASIS_LIMITS = "limits"
+BASIS_REQUESTS = "requests"
+CAPACITY_BASES = (BASIS_LIMITS, BASIS_REQUESTS)
 COUNTED_PHASES = frozenset({"Pending", "Running"})
 BLOCKING_EFFECTS = frozenset({"NoSchedule", "NoExecute"})
 
@@ -143,17 +152,26 @@ def limit_range_max(
     return min(caps) if caps else None
 
 
-def _container_memory(container: Mapping[str, Any], default: int) -> tuple[int, bool]:
-    """(바이트, 한도 없이 셌는가). 한도가 없으면 요청과 LimitRange 기본값 가운데 큰 것이다."""
+def _container_memory(
+    container: Mapping[str, Any], default: int, basis: str = BASIS_LIMITS
+) -> tuple[int, bool]:
+    """(바이트, 한도 없이 셌는가). 한도가 없으면 요청과 LimitRange 기본값 가운데 큰 것이다. 기준이
+    `requests` 면 요청이고, 요청이 없으면 한도다(쿠버네티스가 요청을 한도로 채우는 것과 같다)."""
     resources = container.get("resources") or {}
     limit = (resources.get("limits") or {}).get("memory")
+    if basis == BASIS_REQUESTS:
+        request = (resources.get("requests") or {}).get("memory")
+        return _bytes(limit if request is None else request), False
     if limit is not None:
         return _bytes(limit), False
     return max(_bytes((resources.get("requests") or {}).get("memory")), default), True
 
 
-def pod_memory_limit(pod: Mapping[str, Any], default: int = 0) -> tuple[int, bool]:
-    """파드의 실효 메모리 한도와, 한도 없이 센 컨테이너가 있었는가. 쿠버네티스의 셈(KEP-753)이다.
+def pod_memory_limit(
+    pod: Mapping[str, Any], default: int = 0, basis: str = BASIS_LIMITS
+) -> tuple[int, bool]:
+    """파드의 실효 메모리 한도(기준이 `requests` 면 요청)와, 한도 없이 센 컨테이너가 있었는가.
+    쿠버네티스의 셈(KEP-753)이다.
     init 컨테이너는 차례로 돌며, 그때까지 뜬 네이티브 사이드카(`restartPolicy: Always`)와 함께
     셈한다. 앱 컨테이너는 모든 사이드카와 함께 돈다. 둘 가운데 큰 것에 RuntimeClass overhead 를
     더한다."""
@@ -162,7 +180,7 @@ def pod_memory_limit(pod: Mapping[str, Any], default: int = 0) -> tuple[int, boo
     sidecars = 0
     init_peak = 0
     for container in spec.get("initContainers") or []:
-        value, guessed = _container_memory(container, default)
+        value, guessed = _container_memory(container, default, basis)
         assumed |= guessed
         if container.get("restartPolicy") == "Always":
             sidecars += value
@@ -171,7 +189,7 @@ def pod_memory_limit(pod: Mapping[str, Any], default: int = 0) -> tuple[int, boo
             init_peak = max(init_peak, value + sidecars)
     app = 0
     for container in spec.get("containers") or []:
-        value, guessed = _container_memory(container, default)
+        value, guessed = _container_memory(container, default, basis)
         assumed |= guessed
         app += value
     overhead = _bytes((spec.get("overhead") or {}).get("memory"))
@@ -188,8 +206,8 @@ def is_own_sandbox(pod: Mapping[str, Any], platform_id: str) -> bool:
 
 @dataclass(frozen=True)
 class NodeCapacity:
-    """들어갈 노드 하나. others 는 이 설치의 샌드박스를 뺀 파드의 메모리 한도 합이고 cap 은 그
-    노드에 열 수 있는 이 설치의 샌드박스 수다."""
+    """들어갈 노드 하나. others 는 이 설치의 샌드박스를 뺀 파드의 메모리 한도 합(기준이
+    `requests` 면 요청 합)이고 cap 은 그 노드에 열 수 있는 이 설치의 샌드박스 수다."""
 
     name: str
     allocatable: int
@@ -221,10 +239,13 @@ def node_capacity(
     sandbox_bytes: int,
     reserve: int = NODE_RESERVE_BYTES,
     max_sandboxes: int = MAX_SANDBOXES,
+    basis: str = BASIS_LIMITS,
 ) -> Capacity:
     """들어갈 노드마다의 용량과 클러스터 용량."""
     if sandbox_bytes <= 0:
         raise ValueError("sandbox_bytes must be positive")
+    if basis not in CAPACITY_BASES:
+        raise ValueError(f"unknown capacity basis: {basis}")
     eligible = eligible_nodes(nodes, node_selector, tolerations)
     allocatable = {
         _name(n): _bytes(((n.get("status") or {}).get("allocatable") or {}).get("memory"))
@@ -241,7 +262,7 @@ def node_capacity(
         if is_own_sandbox(pod, platform_id):
             continue
         ns = str(meta.get("namespace") or "")
-        value, guessed = pod_memory_limit(pod, defaults.get(ns, 0))
+        value, guessed = pod_memory_limit(pod, defaults.get(ns, 0), basis)
         node = (pod.get("spec") or {}).get("nodeName")
         if guessed and (not node or node in others):
             assumed.append(f"{ns}/{_name(pod)}")
