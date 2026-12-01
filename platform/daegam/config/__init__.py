@@ -745,6 +745,11 @@ class Settings:
     # 값이다
     sandbox_node_reserve: int = 2 * 1024**3
     sandbox_workspace: int = 1024**3
+    # 노드 용량이 다른 파드의 메모리를 세는 기준 (DAEGAM_SANDBOX_CAPACITY_BASIS). `limits` 는 다른
+    # 파드가 모두 한도까지 써도 노드가 버티는지를 본다. `requests` 는 스케줄러처럼 요청으로 세어
+    # 한도의 합이 allocatable 을 넘는 클러스터에서도 자리를 내고, 다른 파드가 한도까지 쓰면 노드의
+    # 메모리가 모자랄 수 있다. 모르는 값은 `limits` 로 두고 경고한다
+    sandbox_capacity_basis: str = "limits"
     # 개발용 우회 (P40 8절). 참이면 home 클러스터에서만 점검 없이 샌드박스를 연다. 기록은
     # `unchecked` 이고 자체 점검은 끝나지 않고 알리기만 한다. 로컬 차트 값
     # deploy/dev/values-local.yaml 만 켜고 차트와 릴리스 산출물에는 두지 않는다
@@ -1251,6 +1256,7 @@ def settings_from_env() -> Settings:
             SANDBOX_WORKSPACE_MIN,
             SANDBOX_WORKSPACE_MAX,
         ),
+        sandbox_capacity_basis=_sandbox_capacity_basis_from_env(),
         sandbox_allow_unchecked=_env_bool("DAEGAM_SANDBOX_ALLOW_UNCHECKED"),
         sandbox_sweep_seconds=max(
             10.0, _env_float("DAEGAM_SANDBOX_SWEEP_SECONDS", _DEFAULTS["sandbox_sweep_seconds"])
@@ -1260,9 +1266,23 @@ def settings_from_env() -> Settings:
 
 # 샌드박스 상한 설정의 범위. 0 이면 그 상한에서 하나도 열지 못한다
 SANDBOX_CAP_MAX = 1000
+SANDBOX_CAPACITY_BASES = ("limits", "requests")
 # 작업 공간 크기의 범위. 메모리 emptyDir 이라 이 크기가 곧 메모리다
 SANDBOX_WORKSPACE_MIN = 64 * 1024**2
 SANDBOX_WORKSPACE_MAX = 16 * 1024**3
+
+
+def _sandbox_capacity_basis_from_env() -> str:
+    raw = (os.environ.get("DAEGAM_SANDBOX_CAPACITY_BASIS") or "").strip().lower()
+    if not raw or raw in SANDBOX_CAPACITY_BASES:
+        return raw or _DEFAULTS["sandbox_capacity_basis"]
+    logger.warning(
+        "DAEGAM_SANDBOX_CAPACITY_BASIS=%r is not one of %s; using %s",
+        raw,
+        ", ".join(SANDBOX_CAPACITY_BASES),
+        _DEFAULTS["sandbox_capacity_basis"],
+    )
+    return _DEFAULTS["sandbox_capacity_basis"]
 
 
 def _sandbox_cap(name: str, field_name: str) -> int:

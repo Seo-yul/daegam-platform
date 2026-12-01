@@ -7903,13 +7903,19 @@ export interface components {
         /**
          * ClusterSandboxStatus
          * @description `GET /clusters/{id}/sandbox`. 물을 때 센 게이트와 용량이다 (7절·8절). assumed 는 메모리 한도
-         *     없이 요청이나 LimitRange 기본값으로 센 파드의 수이고, 그 이름(assumed_pods)은 여러 테넌트의
-         *     것이라 cluster:write 에게만 싣는다. shared_nodes 는 마지막 판정이나 스윕이 적은 값이다.
+         *     없이 요청이나 LimitRange 기본값으로 센 파드의 수이고(basis 가 `requests` 면 0 이다), 그
+         *     이름(assumed_pods)은 여러 테넌트의 것이라 cluster:write 에게만 싣는다. shared_nodes 는 마지막
+         *     판정이나 스윕이 적은 값이다.
          */
         ClusterSandboxStatus: {
             gate: components["schemas"]["SandboxGateOut"];
             /** Capacity */
             capacity: number;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "limits" | "requests";
             /** Nodes */
             nodes: components["schemas"]["SandboxNodeOut"][];
             /** Assumed */

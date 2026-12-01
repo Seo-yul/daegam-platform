@@ -143,6 +143,16 @@ def test_settings_defaults_follow_the_sandbox_limits():
     assert (s.sandbox_per_tenant, s.sandbox_max) == (10, 20)
     assert s.sandbox_node_reserve == 2 * 1024**3 and s.sandbox_workspace == 1024**3
     assert not s.sandbox_allow_unchecked
+    assert s.sandbox_capacity_basis == "limits"
+
+
+def test_the_capacity_basis_reads_requests_and_falls_back_to_limits(bare_env, caplog):
+    bare_env.setenv("DAEGAM_SANDBOX_CAPACITY_BASIS", " Requests ")
+    assert settings_from_env().sandbox_capacity_basis == "requests"
+    bare_env.setenv("DAEGAM_SANDBOX_CAPACITY_BASIS", "usage")
+    with caplog.at_level("WARNING", logger="daegam.config"):
+        assert settings_from_env().sandbox_capacity_basis == "limits"
+    assert "DAEGAM_SANDBOX_CAPACITY_BASIS" in caplog.text
 
 
 # -- 대상 --------------------------------------------------------------------------------------

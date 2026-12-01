@@ -116,6 +116,11 @@ export function SandboxCard({ cluster, readOnly }: { cluster: Cluster; readOnly:
         {status.data ? (
           <>
             <p data-testid="sandbox-capacity">{text.capacity(status.data.capacity)}</p>
+            {status.data.basis === "requests" ? (
+              <p data-testid="sandbox-basis" className="text-xs text-muted">
+                {text.requestsBasis}
+              </p>
+            ) : null}
             {status.data.assumed ? (
               <div data-testid="sandbox-assumed" className="text-xs text-muted">
                 <p>{text.assumedLimits(status.data.assumed)}</p>

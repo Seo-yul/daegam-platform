@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -282,6 +283,7 @@ def test_the_status_route_counts_capacity_and_assumed_limits(client, mongo, fake
     # (9 - 2 예비 - 1) / 2 = 3
     assert body["capacity"] == 3 and body["gate"] == {"open": True, "reason": None}
     assert body["assumed"] == 1 and body["assumed_pods"] == ["x/nolimit"]
+    assert body["basis"] == "limits"
     assert body["nodes"][0] == {
         "name": "n1",
         "allocatable": 9 * 1024**3,
@@ -290,6 +292,32 @@ def test_the_status_route_counts_capacity_and_assumed_limits(client, mongo, fake
         "used": 0,
     }
     assert body["check_running"] is False and body["open_sandboxes"] == 0
+
+
+def test_the_status_route_counts_by_requests_when_the_install_says_so(
+    client, mongo, fake, monkeypatch
+):
+    c = seed_cluster(mongo, fake, cluster(), node(memory="9Gi"))
+    resources = {"requests": {"memory": "1Gi"}, "limits": {"memory": "8Gi"}}
+    fake.apply(
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {"name": "roomy", "namespace": "x"},
+            "spec": {"nodeName": "n1", "containers": [{"name": "c", "resources": resources}]},
+            "status": {"phase": "Running"},
+        }
+    )
+    # 한도 기준: (9 - 2 예비 - 8) 은 0 보다 작아 0 이다
+    assert client.get(f"/clusters/{c.id}/sandbox").json()["capacity"] == 0
+    sandboxes = client.app.state.sandboxes
+    monkeypatch.setattr(
+        sandboxes, "settings", replace(sandboxes.settings, sandbox_capacity_basis="requests")
+    )
+    body = client.get(f"/clusters/{c.id}/sandbox").json()
+    # 요청 기준: (9 - 2 예비 - 1) / 2 = 3
+    assert (body["basis"], body["capacity"], body["assumed"]) == ("requests", 3, 0)
+    assert body["nodes"][0]["others"] == 1024**3
 
 
 def test_the_sweep_recomputes_shared_nodes_and_closes_the_gate_as_unaccepted(client, mongo, fake):

@@ -16,6 +16,7 @@ function sandboxStatus(gate: { open: boolean; reason: string | null }, extra: Re
   return {
     gate,
     capacity: 3,
+    basis: "limits",
     nodes: [{ name: "n1", allocatable: 16 * 1024 ** 3, others: 4 * 1024 ** 3, cap: 3, used: 0 }],
     assumed: 2,
     assumed_pods: ["daegam-default/a", "daegam-default/b"],
