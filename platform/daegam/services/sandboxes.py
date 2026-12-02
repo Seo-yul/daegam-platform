@@ -270,6 +270,7 @@ class SandboxService:
             sandbox_bytes=sandbox_memory_bytes(self.settings.sandbox_workspace),
             reserve=self.settings.sandbox_node_reserve,
             max_sandboxes=self.settings.sandbox_max,
+            basis=self.settings.sandbox_capacity_basis,
         )
 
     async def capacity(self, cluster: Cluster, client: KubeClient | None = None) -> Capacity:

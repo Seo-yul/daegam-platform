@@ -754,7 +754,8 @@ def test_an_unreachable_source_prints_unknown_and_does_not_fail() -> None:
     # 이 시험이 재지 않는 이미지의 Debian 패키지다
     unseen = judge.unseen()
     assert not any("pkg" in line for line in unseen)
-    assert not any(f" {n} {v}" in line for line in unseen for n, v in VERSIONS.items())
+    entries = {e for line in unseen for e in line.strip().split("  ", 1)[1].split(", ")}
+    assert not entries & {f"{n} {v}" for n, v in VERSIONS.items()}
 
 
 def test_an_unreadable_ca_file_prints_unknown_instead_of_stopping(monkeypatch, tmp_path) -> None:

@@ -189,6 +189,7 @@ export const clusters = {
     couldNotRun: (reason: string): string => `점검을 실행하지 못했습니다 (${reason}).`,
     voided: "점검 뒤 클러스터가 바뀌어 다시 점검해야 합니다.",
     capacity: (count: number): string => `이 클러스터에서 동시에 쓸 수 있는 작업 공간: ${count}개`,
+    requestsBasis: "이 설치는 다른 파드의 메모리 요청값을 기준으로 용량을 계산합니다. 다른 파드가 한도까지 메모리를 사용하면 노드의 메모리가 부족할 수 있습니다.",
     assumedLimits: (count: number): string => `메모리 한도가 없는 파드 ${count}개는 요청값이나 기본값으로 계산했습니다.`,
     sharedNodes: "샌드박스가 플랫폼이나 Agent 와 같은 노드에서 실행됩니다. 커널 취약점은 이 격리로 막지 못하므로, 운영 환경에서는 샌드박스 전용 노드를 두세요.",
     acceptSharedNodes: "샌드박스가 플랫폼이나 Agent 와 노드를 함께 쓰는 위험을 알고 코드 실행을 허용합니다.",

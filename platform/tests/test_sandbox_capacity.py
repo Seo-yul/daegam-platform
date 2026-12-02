@@ -256,3 +256,53 @@ def test_pick_node_takes_the_most_free_slots() -> None:
     assert pick_node({"a": 2, "b": 2}, {}) == "a"
     assert pick_node({"a": 1, "b": 1}, {"a": 1, "b": 1}) is None
     assert pick_node({}, {}) is None
+
+
+def test_the_requests_basis_counts_requests_where_limits_overcommit_the_node() -> None:
+    """한도의 합이 allocatable 을 넘는 노드: 한도 기준은 0 이고 요청 기준은 요청으로 센다. 요청이
+    없는 컨테이너는 한도로, 둘 다 없으면 0 으로 세고 알리지 않는다."""
+    node = _node("node-a", "8Gi")
+    pods = [
+        _pod("big", "node-a", containers=[_container("12Gi", "2Gi")]),
+        _pod("limit-only", "node-a", limit="1Gi"),
+        _pod("bare", "node-a", limit=None),
+    ]
+    by_limits = _capacity([node], pods)
+    by_requests = _capacity([node], pods, basis="requests")
+    assert (by_limits.total, by_limits.assumed) == (0, ("ns/bare",))
+    assert by_requests.nodes[0].others == 3 * GIB
+    assert (by_requests.total, by_requests.assumed) == ((8 - 2 - 3) * GIB // SANDBOX, ())
+
+
+def test_the_requests_basis_follows_the_pod_formula() -> None:
+    pod = {
+        "spec": {
+            "initContainers": [_container(limit="4Gi", request="3Gi")],
+            "containers": [_container(limit="2Gi", request="1Gi")],
+        }
+    }
+    assert pod_memory_limit(pod, 0, "requests") == (3 * GIB, False)
+
+
+def test_the_requests_basis_counts_sidecars_overhead_and_unbound_pods() -> None:
+    sidecar = _container("2Gi", "1Gi", restartPolicy="Always")
+    pod = {
+        "spec": {
+            "initContainers": [sidecar],
+            "containers": [_container("2Gi", "1Gi")],
+            "overhead": {"memory": "1Gi"},
+        }
+    }
+    assert pod_memory_limit(pod, 0, "requests") == (3 * GIB, False)
+    nodes = [_node("n1", "8Gi"), _node("n2", "8Gi")]
+    pods = [
+        _pod("busy", "n1", containers=[_container("6Gi", "2Gi")]),
+        _pod("waiting", None, containers=[_container("6Gi", "3Gi")], phase="Pending"),
+    ]
+    cap = _capacity(nodes, pods, basis="requests")
+    assert {n.name: n.others for n in cap.nodes} == {"n1": 2 * GIB, "n2": 3 * GIB}
+
+
+def test_an_unknown_basis_is_refused() -> None:
+    with pytest.raises(ValueError, match="basis"):
+        _capacity([_node("node-a", "8Gi")], [], basis="usage")

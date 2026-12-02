@@ -141,7 +141,9 @@ def test_body_limits_and_shape(teams, fake):
     )
 
 
-def test_refused_calls_are_counted_then_429(teams, fake, mongo):
+def test_refused_calls_are_counted_then_429(teams, fake, mongo, monkeypatch):
+    # 버킷은 1초에 하나씩 찬다. 시계를 세워 두어, 호출들이 1초를 넘겨도 한도가 그대로다
+    monkeypatch.setattr(teams.app.state.teams_bot._refused, "_clock", lambda: 0.0)
     activity = personal_message("hi")
     codes = [
         send(teams, fake, activity, token="bad").status_code
