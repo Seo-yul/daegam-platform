@@ -125,10 +125,20 @@ async def test_a_retried_model_call_is_a_second_attempt(support_doc, monkeypatch
     assert retry["trace_id"] == models[0]["trace_id"] and retry["parent_span_id"]
 
 
-async def test_a_cancelled_turn_closes_its_open_model_call(support_doc) -> None:
+async def test_a_cancelled_turn_closes_its_open_model_call(support_doc, monkeypatch) -> None:
     support_doc["main"]["tools"] = []
+    opened = asyncio.Event()
+    start = RunTracer.on_chat_model_start
+
+    async def started(self: RunTracer, *args: Any, **kwargs: Any) -> None:
+        await start(self, *args, **kwargs)
+        opened.set()
+
+    monkeypatch.setattr(RunTracer, "on_chat_model_start", started)
     async with run_app(support_doc, over_http=True) as running:
         task = await sleeping_turn(running, 5)
+        # 중지 감시는 모델 호출보다 먼저 걸린다. 호출이 열리기 전에 멈추면 닫을 호출이 없다.
+        await asyncio.wait_for(opened.wait(), timeout=5)
         sid = running_sid(running)
         await running.client.post(f"/sessions/{sid}/cancel", json={"user_sub": "alice"})
         response = await task
